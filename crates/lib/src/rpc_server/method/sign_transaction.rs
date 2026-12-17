@@ -48,6 +48,9 @@ pub struct SignTransactionResponse {
     /// Reports only the assertion. It is not a statement that the message is otherwise
     /// unchanged: a request with an empty signature array also gets a fresh blockhash.
     pub lighthouse_assertion_added: bool,
+    /// Compute units the transaction consumed in Kora's simulation, before any assertion was
+    /// appended, when the RPC reported them
+    pub compute_units_consumed: Option<u64>,
 }
 
 pub async fn sign_transaction(
@@ -80,6 +83,7 @@ pub async fn sign_transaction(
         signed_transaction: encoded,
         signer_pubkey: signer.pubkey().to_string(),
         lighthouse_assertion_added,
+        compute_units_consumed: resolved_transaction.units_consumed(),
     })
 }
 

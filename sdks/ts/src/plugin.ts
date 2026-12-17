@@ -86,9 +86,12 @@ export function koraPlugin(config: KoraPluginConfig) {
             async estimateTransactionFee(request: EstimateTransactionFeeRequest): Promise<KitEstimateFeeResponse> {
                 const result = await client.estimateTransactionFee(request);
                 return {
+                    compute_units_consumed: result.compute_units_consumed,
                     fee_in_lamports: result.fee_in_lamports,
                     fee_in_token: result.fee_in_token,
                     payment_address: address(result.payment_address),
+                    priority_fee_lamports: result.priority_fee_lamports,
+                    recommended_compute_unit_limit: result.recommended_compute_unit_limit,
                     signer_pubkey: address(result.signer_pubkey),
                 };
             },
@@ -214,6 +217,7 @@ export function koraPlugin(config: KoraPluginConfig) {
             async signTransaction(request: SignTransactionRequest): Promise<KitSignTransactionResponse> {
                 const result = await client.signTransaction(request);
                 return {
+                    compute_units_consumed: result.compute_units_consumed,
                     lighthouse_assertion_added: result.lighthouse_assertion_added,
                     signed_transaction: result.signed_transaction as Base64EncodedWireTransaction,
                     signer_pubkey: address(result.signer_pubkey),
