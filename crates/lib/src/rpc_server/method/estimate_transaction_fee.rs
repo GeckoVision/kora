@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use crate::{
     error::KoraError,
-    fee::fee::FeeConfigUtil,
+    fee::fee::{FeeConfigUtil, TransactionFeeUtil},
     rpc_server::middleware_utils::default_sig_verify,
     state::select_request_signer_with_signer_key,
     token::token::TransferHookValidationFlow,
@@ -50,6 +50,17 @@ pub struct EstimateTransactionFeeResponse {
     pub signer_pubkey: String,
     /// Public key of the payment destination where the fee should be sent
     pub payment_address: String,
+    /// Compute units the transaction consumed in Kora's simulation, when the RPC reported them
+    #[serde(default)]
+    pub compute_units_consumed: Option<u64>,
+    /// A compute unit limit sized from that simulation (10% margin plus headroom, plus Kora's
+    /// Lighthouse assertion when it is enabled). Set it before a wallet adds its own price:
+    /// the priority fee is charged on the requested limit, not on the units used.
+    #[serde(default)]
+    pub recommended_compute_unit_limit: Option<u32>,
+    /// Priority fee in lamports the transaction requests as sent (price times limit)
+    #[serde(default)]
+    pub priority_fee_lamports: u64,
 }
 
 pub async fn estimate_transaction_fee(
@@ -98,11 +109,23 @@ pub async fn estimate_transaction_fee(
     )
     .await?;
 
+    let compute_units_consumed = resolved_transaction.units_consumed();
+    let recommended_compute_unit_limit = compute_units_consumed.map(|units| {
+        TransactionFeeUtil::recommended_compute_unit_limit(units, config.kora.lighthouse.enabled)
+    });
+    let priority_fee_lamports = TransactionFeeUtil::get_requested_priority_fee(
+        &resolved_transaction.transaction.message,
+        &resolved_transaction.all_account_keys,
+    );
+
     Ok(EstimateTransactionFeeResponse {
         fee_in_lamports,
         fee_in_token,
         signer_pubkey: fee_payer.to_string(),
         payment_address: payment_destination.to_string(),
+        compute_units_consumed,
+        recommended_compute_unit_limit,
+        priority_fee_lamports,
     })
 }
 

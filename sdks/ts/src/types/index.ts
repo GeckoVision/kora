@@ -136,6 +136,8 @@ export interface SignTransactionResponse {
      * with an empty signature array gets a fresh blockhash). Sign the returned transaction.
      */
     lighthouse_assertion_added: boolean;
+    /** Compute units the transaction consumed in Kora's simulation, when the RPC reported them */
+    compute_units_consumed?: number | null;
 }
 
 /**
@@ -210,6 +212,16 @@ export interface EstimateTransactionFeeResponse {
     payment_address: string;
     /** Public key of the signer used to estimate the fee */
     signer_pubkey: string;
+    /** Compute units the transaction consumed in Kora's simulation, when the RPC reported them */
+    compute_units_consumed?: number | null;
+    /**
+     * Compute unit limit sized from that simulation (10% margin plus headroom, plus Kora's
+     * Lighthouse assertion when enabled). Set it before a wallet adds its own price: the
+     * priority fee is charged on the requested limit, not on the units used.
+     */
+    recommended_compute_unit_limit?: number | null;
+    /** Priority fee in lamports the transaction requests as sent (price times limit) */
+    priority_fee_lamports?: number;
 }
 
 /**
@@ -602,6 +614,12 @@ export interface KitEstimateFeeResponse {
     payment_address: Address;
     /** Public key of the signer used to estimate the fee */
     signer_pubkey: Address;
+    /** Compute units the transaction consumed in Kora's simulation */
+    compute_units_consumed?: number | null;
+    /** Compute unit limit sized from that simulation; set it before a wallet prices the transaction */
+    recommended_compute_unit_limit?: number | null;
+    /** Priority fee in lamports the transaction requests as sent */
+    priority_fee_lamports?: number;
 }
 
 /** Plugin response for signTransaction with Kit types */
@@ -612,6 +630,8 @@ export interface KitSignTransactionResponse {
     signer_pubkey: Address;
     /** Whether a Lighthouse fee payer assertion was appended before signing */
     lighthouse_assertion_added: boolean;
+    /** Compute units the transaction consumed in Kora's simulation */
+    compute_units_consumed?: number | null;
 }
 
 /** Plugin response for signAndSendTransaction with Kit types */

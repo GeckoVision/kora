@@ -129,6 +129,9 @@ pub struct VersionedTransactionResolved {
     parsed_token2022_security_instructions: OnceLock<Vec<Token2022SecurityInstruction>>,
 
     fee_payer_outflow: Option<(Pubkey, (i128, u64))>,
+
+    // Compute units the validation simulation consumed, when the RPC reported them
+    units_consumed: Option<u64>,
 }
 
 impl Deref for VersionedTransactionResolved {
@@ -267,7 +270,14 @@ impl VersionedTransactionResolved {
             parsed_bpf_loader_upgradeable_instructions: OnceLock::new(),
             parsed_token2022_security_instructions: OnceLock::new(),
             fee_payer_outflow: None,
+            units_consumed: None,
         }
+    }
+
+    /// Compute units the validation simulation consumed, as the RPC reported them. `None` when
+    /// the transaction was not simulated (Kora built it) or the RPC returned no count.
+    pub fn units_consumed(&self) -> Option<u64> {
+        self.units_consumed
     }
 
     pub(crate) fn cached_fee_payer_outflow(&self, fee_payer: &Pubkey) -> Option<(i128, u64)> {
@@ -341,6 +351,8 @@ impl VersionedTransactionResolved {
                 "Transaction simulation failed: {err}"
             )));
         }
+
+        self.units_consumed = simulation_result.value.units_consumed;
 
         let Some(inner_instructions) = simulation_result.value.inner_instructions else {
             return Ok(());
@@ -1439,6 +1451,54 @@ mod tests {
                 InstructionOrigin::Inner { parent_index: 0, caller_index: None }
             ]
         );
+    }
+
+    /// Runs the validation simulation against a mocked RPC that reports `units_consumed`.
+    async fn simulated_units(units_consumed: serde_json::Value) -> Option<u64> {
+        let config = setup_test_config();
+        let _m = setup_config_mock(config);
+
+        let keypair = Keypair::new();
+        let instruction = Instruction::new_with_bytes(
+            Pubkey::new_unique(),
+            &[1],
+            vec![AccountMeta::new(keypair.pubkey(), true)],
+        );
+        let message =
+            VersionedMessage::Legacy(Message::new(&[instruction], Some(&keypair.pubkey())));
+        let transaction = VersionedTransaction::try_new(message, &[&keypair]).unwrap();
+
+        let mut mocks = HashMap::new();
+        mocks.insert(
+            RpcRequest::SimulateTransaction,
+            json!({
+                "context": { "slot": 1 },
+                "value": {
+                    "err": null,
+                    "logs": [],
+                    "accounts": null,
+                    "unitsConsumed": units_consumed,
+                    "innerInstructions": null
+                }
+            }),
+        );
+        let rpc_client = RpcMockBuilder::new().with_custom_mocks(mocks).build();
+
+        let mut resolved =
+            VersionedTransactionResolved::from_kora_built_transaction(&transaction).unwrap();
+        assert_eq!(resolved.units_consumed(), None, "nothing simulated yet");
+        resolved.fetch_inner_instructions(&rpc_client, true).await.unwrap();
+        resolved.units_consumed()
+    }
+
+    #[tokio::test]
+    async fn test_fetch_inner_instructions_keeps_units_consumed() {
+        assert_eq!(simulated_units(json!(14_229)).await, Some(14_229));
+    }
+
+    #[tokio::test]
+    async fn test_fetch_inner_instructions_without_units_consumed() {
+        assert_eq!(simulated_units(serde_json::Value::Null).await, None);
     }
 
     /// Returns the caller recorded for each simulated inner instruction, given its stack height.

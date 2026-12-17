@@ -351,6 +351,13 @@ struct ComputeBudgetRequest {
     default_compute_unit_limit: u32,
 }
 
+/// Margin, in percent, `recommended_compute_unit_limit` adds to the simulated units.
+pub const RECOMMENDED_COMPUTE_UNIT_MARGIN_PERCENT: u64 = 10;
+/// Fixed headroom `recommended_compute_unit_limit` adds on top of the margin.
+pub const RECOMMENDED_COMPUTE_UNIT_HEADROOM: u64 = 1_000;
+/// Compute units reserved for the Lighthouse fee payer assertion Kora appends after simulation.
+pub const LIGHTHOUSE_ASSERTION_COMPUTE_UNITS: u64 = 5_000;
+
 impl TransactionFeeUtil {
     pub async fn get_estimate_fee(
         rpc_client: &RpcClient,
@@ -470,6 +477,25 @@ impl TransactionFeeUtil {
             compute_unit_limit,
             default_compute_unit_limit,
         })
+    }
+
+    /// A compute unit limit for a transaction from the units its simulation consumed: 10% margin
+    /// plus a fixed headroom, which also covers the client's own SetComputeUnitLimit and
+    /// SetComputeUnitPrice when the simulated transaction had none, plus the Lighthouse
+    /// assertion when Kora appends one, capped at the runtime maximum.
+    ///
+    /// The priority fee is charged on the requested limit, not on the units used. A client
+    /// that sets this limit before a wallet adds its own price pays for what the transaction
+    /// needs; a wallet that picks the limit itself prices it on its own default.
+    pub fn recommended_compute_unit_limit(units_consumed: u64, appends_assertion: bool) -> u32 {
+        let with_margin = units_consumed
+            .saturating_mul(100 + RECOMMENDED_COMPUTE_UNIT_MARGIN_PERCENT)
+            .div_ceil(100)
+            .saturating_add(RECOMMENDED_COMPUTE_UNIT_HEADROOM);
+        let assertion = if appends_assertion { LIGHTHOUSE_ASSERTION_COMPUTE_UNITS } else { 0 };
+        u32::try_from(with_margin.saturating_add(assertion))
+            .unwrap_or(u32::MAX)
+            .min(MAX_COMPUTE_UNIT_LIMIT)
     }
 
     fn prioritization_fee(compute_unit_price: u64, compute_unit_limit: u32) -> u64 {
@@ -643,6 +669,24 @@ mod tests {
             false,
         )
         .await
+    }
+
+    #[test]
+    fn test_recommended_compute_unit_limit() {
+        // 14,229 units used: +10% rounded up, +1,000 headroom.
+        assert_eq!(TransactionFeeUtil::recommended_compute_unit_limit(14_229, false), 16_652);
+        // Kora's own Lighthouse assertion adds its reserve.
+        assert_eq!(TransactionFeeUtil::recommended_compute_unit_limit(14_229, true), 21_652);
+        assert_eq!(TransactionFeeUtil::recommended_compute_unit_limit(0, false), 1_000);
+        // Never above the runtime maximum.
+        assert_eq!(
+            TransactionFeeUtil::recommended_compute_unit_limit(u64::MAX, true),
+            MAX_COMPUTE_UNIT_LIMIT
+        );
+        assert_eq!(
+            TransactionFeeUtil::recommended_compute_unit_limit(1_300_000, false),
+            MAX_COMPUTE_UNIT_LIMIT
+        );
     }
 
     #[test]
